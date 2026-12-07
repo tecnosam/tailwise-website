@@ -32,7 +32,27 @@ export type Row = {
   input_tokens_per_run: number;
   roc_auc: number | null;
   vs_baseline: { against: string; gain: number; ci95: number[] } | null;
+  // Schema 2: what pages an engineer, per 1,000 traces at alerting's
+  // failure_rate. Absent in schema 1.
+  alerting?: Alerting | null;
   run: string;
+};
+
+// One way of choosing traces to page on, per 1,000 traces.
+export type Paging = {
+  precision: number;
+  precision_ci95: number[];
+  recall: number;
+  alerts_per_1k: number;
+  real_per_1k: number;
+  noise_per_1k: number;
+  noise_per_real: number | null;
+};
+
+// Every kept trace as an alert, and Tailwise's alert tier (policy.alert).
+export type Alerting = Paging & {
+  failure_rate: number;
+  alert_tier: Paging | null;
 };
 
 export type Benchmark = {
@@ -64,7 +84,7 @@ async function fetchPublished(ref: string): Promise<Benchmark | undefined> {
     const res = await fetch(`${repo.replace("https://github.com/", "https://raw.githubusercontent.com/")}/${ref}/${file}`);
     if (res.ok) {
       const b = (await res.json()) as Benchmark;
-      if (b.schema === 1 && b.results?.length) {
+      if ((b.schema === 1 || b.schema === 2) && b.results?.length) {
         cacheLife("hours");
         return b;
       }
@@ -117,6 +137,21 @@ export function multiples(b: Benchmark) {
 export function costs(b: Benchmark) {
   const usd = headline(b).map((s) => s.row.jev_usd);
   return { low: Math.min(...usd), high: Math.max(...usd) };
+}
+
+export type AlertShown = Shown & { keep: Alerting; tier: Paging; rough: boolean };
+
+// The headline rows that carry the alert tier, for the alerts section. Rough
+// when the dataset is, or when so few traces alert that the precision's
+// interval spans more than half the scale.
+export function alertHeadline(b: Benchmark): AlertShown[] {
+  return headline(b).flatMap((s) => {
+    const keep = s.row.alerting;
+    const tier = keep?.alert_tier;
+    if (!keep || !tier || tier.noise_per_real === null || keep.noise_per_real === null) return [];
+    const wide = tier.precision_ci95[1] - tier.precision_ci95[0] > 0.5;
+    return [{ ...s, keep, tier, rough: s.row.rough || wide }];
+  });
 }
 
 export const usd = (d: number) => (d < 0.1 ? `${(d * 100).toFixed(1)}¢` : `$${d.toFixed(2)}`);

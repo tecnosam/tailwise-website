@@ -59,6 +59,12 @@ export default async function BenchmarkPage() {
     .filter((x): x is { r: Row; before: Row } => Boolean(x.before));
   const swe = withRules.find((x) => x.r.dataset === "swe");
 
+  // Schema 2: the alert tier against paging on every kept trace.
+  const alerting = table.filter((r) => r.alerting?.alert_tier);
+  const alertRate = alerting[0]?.alerting?.failure_rate;
+  const queueNoise = alerting.map((r) => r.alerting!.noise_per_real).filter((n): n is number => n !== null);
+  const sweRules = withRules.find((x) => x.r.dataset === "swe" && x.r.alerting?.alert_tier && x.before.alerting?.alert_tier);
+
   const caveats: [string, React.ReactNode][] = [
     [
       "The intervals are wide",
@@ -237,6 +243,84 @@ export default async function BenchmarkPage() {
             </div>
           </Reveal>
         </section>
+
+        {alerting.length > 0 && alertRate !== undefined && (
+          <section id="alerts" className="mt-24 scroll-mt-28">
+            <SectionLabel>Alerts</SectionLabel>
+            <Reveal>
+              <h2 className="mt-6 max-w-3xl font-display text-3xl leading-[1.05] font-semibold tracking-[-0.03em] text-ink md:text-4xl">
+                Per 1,000 traces, {pct(alertRate)} failing: what pages an engineer
+              </h2>
+              <p className="mt-4 max-w-3xl leading-relaxed text-ink-soft">
+                The review queue keeps every trace worth a look. Paging on all of them sends your on-call{" "}
+                {Math.round(Math.min(...queueNoise))} to {Math.round(Math.max(...queueNoise))} false alarms for each real failure. Since v0.3, Tailwise marks a kept trace as an alert only when two
+                or more checks answer 0.8 or higher, or a rule fires. &ldquo;Caught&rdquo; is the share of all
+                failures paged.
+              </p>
+            </Reveal>
+            <Reveal delay={0.05}>
+              <div className="mt-8 overflow-x-auto rounded-2xl border border-line" data-lenis-prevent-horizontal>
+                <table className="w-full min-w-[46rem] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-line bg-paper-2/60 text-[0.66rem] tracking-[0.1em] text-ink-faint uppercase">
+                      <th className="px-5 py-3 font-normal">Dataset</th>
+                      <th className="px-3 py-3 text-right font-normal">Pages: queue → alerts</th>
+                      <th className="px-3 py-3 text-right font-normal">Real failures paged</th>
+                      <th className="px-3 py-3 text-right font-normal">False alarms per real one</th>
+                      <th className="px-3 py-3 text-right font-normal">Alert precision (95%)</th>
+                      <th className="px-5 py-3 text-right font-normal">Caught: queue → alerts</th>
+                    </tr>
+                  </thead>
+                  <tbody className="tabular-nums">
+                    {alerting.map((r) => {
+                      const k = r.alerting!;
+                      const t = k.alert_tier!;
+                      const wide = r.rough || t.precision_ci95[1] - t.precision_ci95[0] > 0.5;
+                      return (
+                        <tr key={`${r.dataset}-${r.slice}-${r.setup}`} className="border-b border-line last:border-b-0">
+                          <td className="px-5 py-3.5">
+                            <span className="font-medium text-ink">
+                              {b.datasets[r.dataset].name}
+                              {wide && <span className="text-ink-faint">†</span>}
+                            </span>
+                            <span className="block text-xs text-ink-faint">{setupName(r)}</span>
+                          </td>
+                          <td className="px-3 py-3.5 text-right text-ink">
+                            {Math.round(k.alerts_per_1k)} → <span className="text-accent">{Math.round(t.alerts_per_1k)}</span>
+                          </td>
+                          <td className="px-3 py-3.5 text-right text-ink">
+                            {k.real_per_1k.toFixed(0)} → <span className="text-accent">{t.real_per_1k.toFixed(0)}</span>
+                          </td>
+                          <td className="px-3 py-3.5 text-right text-ink">
+                            {k.noise_per_real?.toFixed(1) ?? "–"} →{" "}
+                            <span className="text-accent">{t.noise_per_real?.toFixed(1) ?? "–"}</span>
+                          </td>
+                          <td className="px-3 py-3.5 text-right text-ink">
+                            {pct(t.precision)}{" "}
+                            <span className="text-ink-faint">
+                              ({Math.round(t.precision_ci95[0] * 100)}–{Math.round(t.precision_ci95[1] * 100)})
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right text-ink">
+                            {pct(k.recall)} → <span className="text-accent">{pct(t.recall)}</span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-4 max-w-3xl text-xs leading-relaxed text-ink-faint">
+                † Rough: few alerts or few successful runs per resample, so the interval is wide. On SWE-agent, runs held
+                out from tuning the alert defaults give 0.5 false alarms per real one, close to the figure above.
+                {sweRules &&
+                  ` With SWE-agent's rules on, alerts catch ${pct(sweRules.r.alerting!.alert_tier!.recall)} of failures at ${sweRules.r.alerting!.alert_tier!.noise_per_real!.toFixed(1)} false alarms per real one.`}{" "}
+                On τ-bench with the built-in checks, most pages are still false: alerts help least where the checks are
+                weakest.
+              </p>
+            </Reveal>
+          </section>
+        )}
 
         <section className="mt-24">
           <SectionLabel>Read this with care</SectionLabel>

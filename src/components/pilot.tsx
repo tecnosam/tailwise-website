@@ -19,6 +19,7 @@ const steps = [
   ["Add a second exporter", "Send a copy of your spans to Tailwise from your OTel SDK or Collector. Your current pipeline keeps running."],
   ["Keep into a scratch project", "Point every exporter at a separate Phoenix or Langfuse project."],
   ["Compare for a week", "Check what Tailwise kept against what your team flagged, and watch which checks fire."],
+  ["Page on alerts only", "Route eval.alert to on-call and leave the rest in the review queue. Tune policy.alert until your team trusts every page."],
 ];
 
 export async function Pilot() {
